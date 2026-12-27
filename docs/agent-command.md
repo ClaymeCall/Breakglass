@@ -46,5 +46,11 @@ never uses up the budget of `request` / `end` / `cancel`.
 ## Without the command
 
 The protocol is two directories: write `{"id": "<unique>", "action": "request", "minutes": 20, "reason": "..."}` to
-`<queue_dir>/<id>.json` (write a temporary name first, then rename), and read `<results_dir>/<id>.json`:
+`<queue_dir>/<id>.json`, and read `<results_dir>/<id>.json`:
 `{"id", "action", "status": "ok|rejected|error", "detail", "finished"}`. Actions: `request`, `cancel`, `end`, `status`.
+
+**Write the file in two steps**: create `<queue_dir>/.tmp-<id>` in the same directory, then rename it to `<id>.json` (a rename is
+atomic, so the relay never reads half a request). The relay leaves a `.tmp-` name alone for 60 seconds, so a slow writer is safe;
+a `.tmp-` file older than that, or in the future, is removed. Any other name that is not a valid `<id>.json` is removed at once
+and logged. Before 0.1.1 every such name, `.tmp-` included, was removed at once, and a request could be lost if the relay's poll
+fell between the two steps.

@@ -33,9 +33,10 @@ early: the certificate is revoked, running sessions are killed, and the page tel
 
 ## Status
 
-Version 0.1.0. Written for one homelab; this version has run there since 2026-12-27 (page, approver, relay with the Proxmox
+Version 0.1.1. Written for one homelab; 0.1.0 has run there since 2026-12-27 (page, approver, relay with the Proxmox
 `pct` delivery, early revocation, history, phone layout), including a live test that a saved copy of an ended grant's
-certificate is refused by sshd. The `file` and `ssh` delivery adapters, the generic relay daemon (`breakglass-relay`) and the
+certificate is refused by sshd; 0.1.1 (a fix in how the relay treats a request that is still being written) is tested but not
+deployed there yet. The `file` and `ssh` delivery adapters, the generic relay daemon (`breakglass-relay`) and the
 example files are covered by automated tests but have **not run in production**. The unit tests pass in CI on Python
 3.11, 3.12 and 3.13; the browser checks (`tests/ui/`) are run by hand and have only been run on 3.13. Read [docs/security.md](docs/security.md) before exposing it to
 anything you care about.

@@ -16,6 +16,9 @@ import stat
 import time
 
 NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\.json$')
+TMP_PREFIX = '.tmp-'          # a client writes <queue>/.tmp-<id> and renames it to <id>.json: the rename must find it
+TMP_GRACE = 60                # seconds a temporary file is left alone; a stale one is discarded like any other odd name
+TMP_CHECK_MAX = 200           # temporary files examined per round (a flood of them cannot slow the loop)
 ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
 
 
@@ -50,7 +53,23 @@ class Spool:
             f.write(body)
         os.rename(tmp, final)
 
-    def handle(self, qfd, name):
+    def in_progress(self, qfd, name):
+        """True for a client's temporary file that is young enough to still be written or about to be renamed. Judged by
+        stat() alone (never opened, never followed): a symlink, a FIFO or a directory with such a name is left alone only
+        while young too. An mtime in the future counts as stale, so a planted file cannot be kept forever."""
+        if not name.startswith(TMP_PREFIX) or NAME.match(name):
+            return False
+        try:
+            st = os.stat(name, dir_fd=qfd, follow_symlinks=False)
+        except FileNotFoundError:
+            return True                                   # renamed or removed meanwhile: nothing to discard
+        except OSError:
+            return False
+        return 0 <= time.time() - st.st_mtime < TMP_GRACE
+
+    def handle(self, qfd, name, grace=True):
+        if grace and self.in_progress(qfd, name):
+            return
         # 1. name check; anything odd is logged and discarded without being read
         if not NAME.match(name):
             self.log('DISCARD odd filename %r' % name)
@@ -143,9 +162,19 @@ class Spool:
 
     def poll_once(self, qfd):
         """Handle up to 20 queued files (sorted). Errors in one file never stop the others."""
-        for name in sorted(os.listdir(qfd))[:20]:
+        todo, checked = [], 0
+        for name in sorted(os.listdir(qfd)):
+            if name.startswith(TMP_PREFIX):
+                if checked >= TMP_CHECK_MAX:                # a flood of temporary files: no grace, discarded like any odd name
+                    todo.append((name, False))
+                    continue
+                checked += 1
+                if self.in_progress(qfd, name):             # a client is mid-write: not ours yet, and it must not use up the round
+                    continue
+            todo.append((name, True))
+        for name, grace in todo[:20]:
             try:
-                self.handle(qfd, name)
+                self.handle(qfd, name, grace)
             except Exception as e:
                 self.log('ERROR handling %r: %r' % (name, e))
 

@@ -167,6 +167,92 @@ class SpoolBehaviour(Base):
         sp.poll_once(self.qfd)
         self.assertEqual(len(os.listdir(self.base + '/results')), 25)
 
+    # ---- a client's temporary file (.tmp-<id>) is not ours until it is renamed to <id>.json
+
+    def age(self, name, seconds):
+        t = time.time() - seconds
+        os.utime(self.base + '/queue/' + name, (t, t), follow_symlinks=False)
+
+    def test_a_request_being_written_survives_a_poll_and_is_handled_after_its_rename(self):
+        # the race: the client has created .tmp-<id>, the daemon polls, the client renames. The rename used to find nothing.
+        q = self.base + '/queue/'
+        self.put('.tmp-r1', json.dumps({'id': 'r1', 'action': 'ping'}))
+        sp, logs = self.run_spool()
+        self.assertTrue(os.path.exists(q + '.tmp-r1'))
+        self.assertFalse(any('DISCARD' in l for l in logs), logs)
+        os.rename(q + '.tmp-r1', q + 'r1.json')
+        sp.poll_once(self.qfd)
+        self.assertEqual(self.calls, ['r1'])
+        self.assertEqual(self.result('r1')['status'], 'ok')
+
+    def test_the_grace_period_is_sixty_seconds(self):
+        self.put('.tmp-young', 'x')
+        self.put('.tmp-old', 'x')
+        self.age('.tmp-young', bgspool.TMP_GRACE - 5)
+        self.age('.tmp-old', bgspool.TMP_GRACE + 5)
+        self.assertEqual(bgspool.TMP_GRACE, 60)
+        sp, logs = self.run_spool()
+        self.assertEqual(sorted(os.listdir(self.base + '/queue')), ['.tmp-young'])
+        self.assertEqual([l for l in logs if 'DISCARD' in l], ["DISCARD odd filename '.tmp-old'"])
+
+    def test_a_future_modification_time_does_not_keep_a_file_forever(self):
+        self.put('.tmp-future', 'x')
+        self.age('.tmp-future', -3600)
+        self.run_spool()
+        self.assertEqual(os.listdir(self.base + '/queue'), [])
+
+    def test_other_odd_names_are_still_discarded_at_once(self):
+        for odd in ('.hidden', 'tmp-x', '.tmpx', 'junk.txt', '.tmp'):
+            self.put(odd, 'x')
+        sp, logs = self.run_spool()
+        self.assertEqual(os.listdir(self.base + '/queue'), [])
+        self.assertEqual(len([l for l in logs if 'DISCARD' in l]), 5)
+
+    def test_a_temporary_name_that_is_a_link_or_a_fifo_is_never_followed_or_opened(self):
+        import threading
+        outside = tempfile.mkdtemp(prefix='spool-out-')
+        self.addCleanup(shutil.rmtree, outside, True)
+        open(outside + '/secret', 'w').write('keep')
+        q = self.base + '/queue/'
+        os.symlink(outside + '/secret', q + '.tmp-link')
+        os.mkfifo(q + '.tmp-fifo')
+        sp, logs = make_spool(self.base, self.actions)
+        qfd = self.qdir()
+        t = threading.Thread(target=sp.poll_once, args=(qfd,), daemon=True)
+        t.start()
+        t.join(5)
+        self.assertFalse(t.is_alive(), 'the poll hung on a FIFO')
+        self.assertEqual(sorted(os.listdir(q)), ['.tmp-fifo', '.tmp-link'])                 # young: left alone, not read
+        self.age('.tmp-link', 3600)
+        self.age('.tmp-fifo', 3600)
+        t = threading.Thread(target=sp.poll_once, args=(qfd,), daemon=True)
+        t.start()
+        t.join(5)
+        self.assertFalse(t.is_alive())
+        self.assertEqual(os.listdir(q), [])                                                 # stale: removed
+        self.assertEqual(open(outside + '/secret').read(), 'keep')                          # the link target is untouched
+
+    def test_files_that_are_being_written_do_not_use_up_the_round(self):
+        for i in range(30):
+            self.put('.tmp-w%02d' % i, 'x')
+        self.req('real.json')
+        sp, logs = self.run_spool()
+        self.assertEqual(self.calls, ['real'])
+        self.assertEqual(len([n for n in os.listdir(self.base + '/queue') if n.startswith('.tmp-')]), 30)
+        self.assertFalse(any('DISCARD' in l for l in logs))
+
+    def test_a_flood_of_temporary_files_is_bounded(self):
+        n = bgspool.TMP_CHECK_MAX + 30
+        for i in range(n):
+            self.put('.tmp-f%04d' % i, 'x')
+        self.req('real.json')
+        sp, logs = self.run_spool()
+        left = [x for x in os.listdir(self.base + '/queue') if x.startswith('.tmp-')]
+        self.assertEqual(len(left), n - 20, 'beyond the check limit they are discarded, 20 per round, like any odd name')
+        sp.poll_once(self.qfd)                                                              # the rest of the flood, then the request
+        self.assertEqual(self.calls, ['real'])
+        self.assertEqual(len([x for x in os.listdir(self.base + '/queue') if x.startswith('.tmp-')]), bgspool.TMP_CHECK_MAX)
+
     def test_missing_directories_stop_the_daemon_at_start(self):
         shutil.rmtree(self.base + '/results')
         sp, _ = make_spool(self.base, self.actions)
