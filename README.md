@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/ClaymeCall/Breakglass/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/ClaymeCall/Breakglass/actions/workflows/tests.yml/badge.svg"></a>
-  <img alt="version 0.1.3" src="https://img.shields.io/badge/version-0.1.3-ff6a2b">
+  <a href="https://github.com/ClaymeCall/Breakglass/releases"><img alt="latest version" src="https://img.shields.io/github/v/tag/ClaymeCall/Breakglass?sort=semver&label=version&color=ff6a2b"></a>
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776ab">
   <a href="LICENSE"><img alt="licence MITNC-1.0" src="https://img.shields.io/badge/licence-MITNC--1.0-8a8d96"></a>
 </p>
@@ -151,7 +151,7 @@ platform authenticator that supports user verification.
 ## Status
 
 > [!NOTE]
-> **Version 0.1.3, young and honest about it.** Breakglass was written for one homelab and has run there since
+> **Young, and honest about it.** Breakglass was written for one homelab and has run there since
 > 2026-12-27 with the Proxmox (`pct`) delivery: the page, the approver, the relay, early revocation, the history and the
 > phone layout. That includes live checks that a saved copy of an ended grant's certificate is refused by sshd and that a
 > running root script is cut off when the grant ends.

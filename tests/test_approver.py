@@ -495,6 +495,15 @@ class BrandAssets(unittest.TestCase):
         for f in shots:
             self.assertEqual(self.read(*f.split('/'))[:8], b'\x89PNG\r\n\x1a\n', f)
 
+    def test_the_readme_never_hardcodes_the_current_version(self):
+        """The badge reads the release tag from GitHub; a version written into the README would go stale at the next release."""
+        readme = self.read('README.md').decode()
+        version = self.read('VERSION').decode().strip()
+        self.assertIn('img.shields.io/github/v/tag/ClaymeCall/Breakglass', readme)
+        self.assertNotIn('badge/version-', readme)
+        self.assertNotRegex(readme, r'(?i)\bversion\s+v?\d+\.\d+')
+        self.assertNotIn(version, readme)
+
     def test_the_readme_diagram_is_a_mermaid_sequence_diagram(self):
         readme = self.read('README.md').decode()
         block = re.search(r'```mermaid\n(.*?)```', readme, re.S)
