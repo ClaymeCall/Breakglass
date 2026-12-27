@@ -1,0 +1,30 @@
+# /etc/breakglass/relay.toml - the relay on the target host. Full reference: docs/configuration.md
+
+[approver]
+url = "http://127.0.0.1:8444"            # the approver's INTERNAL address
+public_url = "https://approve.example.org"
+
+[ca]
+public_key = "/etc/ssh/breakglass_ca.pub"   # the approver's CA public key
+principal = "breakglass-agent"           # same as the approver
+source_address = "192.0.2.10"            # same as the approver
+max_minutes = 120                        # not more than the approver's
+
+[sshd]
+revoked_krl = "/etc/ssh/breakglass_revoked.krl"   # sshd: RevokedKeys <this file> (enable it after the relay created it)
+
+[sessions]
+dir = "/run/breakglass/sessions"         # must equal bg-shell RUNDIR + /sessions
+
+[spool]
+queue_dir = "/var/lib/breakglass/spool/queue"
+results_dir = "/var/lib/breakglass/spool/results"
+processed_dir = "/var/lib/breakglass/spool/processed"
+
+[relay]
+target_name = "build-01"                 # how answers to the agent call this machine
+
+[delivery]
+type = "file"                            # file | ssh | pct  (docs/adapters.md)
+pubkey_path = "/home/agent/.ssh/breakglass.pub"
+cert_path = "/etc/breakglass/agent/breakglass-cert.pub"   # a directory the agent cannot write

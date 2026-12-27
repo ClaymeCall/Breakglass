@@ -1,0 +1,56 @@
+#!/usr/bin/python3
+"""breakglass-relay: the Breakglass relay daemon (run as root on the target host).
+
+Reads /etc/breakglass/relay.toml (or $BREAKGLASS_RELAY_CONFIG; BREAKGLASS_RELAY_* variables override it), then:
+  * serves the agent's spool directory: request / cancel / end / status (see bgspool)
+  * delivers approved certificates to the agent (bgdelivery; the adapter is the [delivery] type)
+  * enforces revocations: KRL + closing sessions + removing the certificate (see bgrelay)
+
+`breakglass-relay --check` validates the configuration and the environment and exits (0 = ready), without starting.
+"""
+import os
+import sys
+
+here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.environ.get('BREAKGLASS_LIB', here))
+import bgconfig  # noqa: E402
+import bgrelay  # noqa: E402
+import bgspool  # noqa: E402
+
+
+def check(cfg):
+    """Problems that would stop the relay from working, as a list of strings (empty = ready)."""
+    problems = []
+    for label, d in (('spool queue_dir', cfg.spool.queue_dir), ('spool results_dir', cfg.spool.results_dir),
+                     ('spool processed_dir', cfg.spool.processed_dir), ('directory of revoked_krl', os.path.dirname(cfg.sshd.revoked_krl))):
+        if not os.path.isdir(d):
+            problems.append('%s does not exist: %s' % (label, d))
+    if not os.path.isfile(cfg.ca.public_key):
+        problems.append('CA public key not found: ' + cfg.ca.public_key)
+    return problems
+
+
+def main():
+    try:
+        cfg = bgconfig.load(kind='relay')
+    except bgconfig.ConfigError as e:
+        print(e, file=sys.stderr)
+        return 2
+    if '--check' in sys.argv[1:]:
+        problems = check(cfg)
+        for p in problems:
+            print('problem: ' + p, file=sys.stderr)
+        print('relay configuration OK' if not problems else 'relay NOT ready')
+        return 1 if problems else 0
+    log = bgrelay.make_logger(cfg)
+    relay = bgrelay.Relay(cfg, log=log)
+    spool = bgspool.Spool(cfg, relay.actions(), log, readonly={'status'})
+    spool.check_dirs()
+    relay.start()
+    log('started')
+    spool.run_forever()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

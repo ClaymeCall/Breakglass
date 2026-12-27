@@ -1,0 +1,291 @@
+#!/usr/bin/python3
+"""breakglass: the agent's command for time-limited elevated access (Breakglass project).
+
+    breakglass request <minutes> <reason...> [--wait [--timeout SEC]]   ask the human for access
+    breakglass wait [REQUEST_ID] [--timeout SEC]                        block until the access is installed (or the request ends)
+    breakglass status [--json]                                          where things stand
+    breakglass end                                                      end your active grant now (revokes it, closes sessions)
+    breakglass cancel                                                   withdraw your open request (also a delivery that hangs)
+
+Talks to the relay through two directories (a request file in, a result file out); nothing here can create access by
+itself: only the human's approval does. Python 3.9+, standard library only.
+
+Settings: $BREAKGLASS_AGENT_CONFIG or ~/.config/breakglass/agent.toml (TOML, needs Python 3.11+), environment overrides
+BREAKGLASS_AGENT_<KEY>:
+    queue_dir    where request files go            default ~/breakglass/queue
+    results_dir  where results appear              default ~/breakglass/results
+    suffix       appended to action names          default ""   (a site whose relay calls them request-root etc. sets "-root")
+    state_dir    remembers the last request id     default ~/.local/state/breakglass
+    answer_timeout  seconds to wait for the relay  default 40
+    poll_seconds    status polling interval        default 5
+
+Exit codes:  0 ok / access granted      1 error (relay unreachable, refused, ...)    2 usage
+             3 denied by the human      4 nobody answered in time (request expired)  5 cancelled
+             6 delivery failed          7 the grant ended before it was seen active
+             8 --timeout reached, request still open        9 nothing to wait for
+"""
+import json
+import os
+import random
+import re
+import sys
+import time
+
+EXIT = {'granted': 0, 'error': 1, 'usage': 2, 'denied': 3, 'expired': 4, 'cancelled': 5, 'failed': 6, 'ended': 7,
+        'timeout': 8, 'nothing': 9}
+REQUEST_ID = re.compile(r'^r[0-9a-f]{8}$')
+DEFAULTS = {'queue_dir': '~/breakglass/queue', 'results_dir': '~/breakglass/results', 'suffix': '',
+            'state_dir': '~/.local/state/breakglass', 'answer_timeout': 40, 'poll_seconds': 5}
+
+
+def load_settings(environ=None):
+    env = os.environ if environ is None else environ
+    cfg = dict(DEFAULTS)
+    path = os.path.expanduser(env.get('BREAKGLASS_AGENT_CONFIG') or '~/.config/breakglass/agent.toml')
+    if os.path.exists(path):
+        try:
+            import tomllib
+        except ImportError:
+            raise SystemExit('breakglass: %s needs Python 3.11+ (or use BREAKGLASS_AGENT_* environment variables)' % path)
+        with open(path, 'rb') as f:
+            data = tomllib.load(f)
+        unknown = set(data) - set(DEFAULTS)
+        if unknown:
+            raise SystemExit('breakglass: unknown setting(s) in %s: %s' % (path, ', '.join(sorted(unknown))))
+        cfg.update(data)
+    elif env.get('BREAKGLASS_AGENT_CONFIG'):
+        raise SystemExit('breakglass: %s not found' % path)
+    for k, default in DEFAULTS.items():
+        v = env.get('BREAKGLASS_AGENT_' + k.upper())
+        if v not in (None, ''):
+            cfg[k] = type(default)(v)
+    if not re.fullmatch(r'[a-z-]{0,20}', str(cfg['suffix'])):
+        raise SystemExit('breakglass: suffix must be lowercase letters and hyphens')
+    for k in ('queue_dir', 'results_dir', 'state_dir'):
+        cfg[k] = os.path.expanduser(str(cfg[k]))
+    return cfg
+
+
+class Relay:
+    """The request/result file protocol."""
+
+    def __init__(self, cfg, sleep=time.sleep, clock=time.time):
+        self.cfg, self.sleep, self.clock = cfg, sleep, clock
+
+    def call(self, action, **extra):
+        """Send one request, return (status, detail). status is the relay's: ok / rejected / error."""
+        rid = '%d-%d' % (self.clock(), random.randint(0, 99999))
+        body = {'id': rid, 'action': action + self.cfg['suffix']}
+        body.update(extra)
+        q, r = self.cfg['queue_dir'], self.cfg['results_dir']
+        tmp = os.path.join(q, '.tmp-' + rid)
+        try:
+            with open(tmp, 'w') as f:
+                json.dump(body, f)
+            os.rename(tmp, os.path.join(q, rid + '.json'))
+        except OSError as e:
+            return 'error', 'cannot write to the request queue %s: %s' % (q, e.strerror)
+        deadline = self.clock() + self.cfg['answer_timeout']
+        path = os.path.join(r, rid + '.json')
+        while self.clock() < deadline:
+            if os.path.exists(path):
+                try:
+                    with open(path) as f:
+                        res = json.load(f)
+                    return res.get('status', 'error'), str(res.get('detail', ''))
+                except (OSError, ValueError):
+                    pass                                    # being written: try again
+            self.sleep(0.5)
+        return 'error', 'the relay did not answer within %ds (is it running?)' % self.cfg['answer_timeout']
+
+    def status(self, request_id=None):
+        """(dict, None) or (None, 'why not')."""
+        extra = {'request_id': request_id} if request_id else {}
+        st, detail = self.call('status', **extra)
+        if st != 'ok':
+            return None, detail
+        try:
+            return json.loads(detail), None
+        except ValueError:
+            return None, 'unreadable status answer: %s' % detail[:100]
+
+
+def remember(cfg, rid):
+    try:
+        os.makedirs(cfg['state_dir'], exist_ok=True)
+        with open(os.path.join(cfg['state_dir'], 'last-request'), 'w') as f:
+            f.write(rid + '\n')
+    except OSError:
+        pass
+
+
+def recall(cfg):
+    try:
+        with open(os.path.join(cfg['state_dir'], 'last-request')) as f:
+            v = f.read(40).strip()
+        return v if REQUEST_ID.match(v) else None
+    except OSError:
+        return None
+
+
+def fmt_secs(n):
+    return '%dm%02ds' % divmod(max(0, int(n)), 60)
+
+
+def wait_for(relay, rid, timeout, out=print):
+    """Poll until request `rid` is installed (exit 0) or ends. Returns an exit code name from EXIT."""
+    cfg = relay.cfg
+    deadline = relay.clock() + timeout
+    announced = None
+    errors = 0
+    while True:
+        st, why = relay.status(rid)
+        if st is None:
+            errors += 1
+            if errors >= 3:
+                out('breakglass: cannot read status: %s' % why)
+                return 'error'
+        else:
+            errors = 0
+            g, req, oc = st.get('grant'), st.get('request'), st.get('outcome')
+            if g and g['id'] == rid and g['status'] == 'active':
+                out('access granted: %s remaining (request %s)' % (fmt_secs(g['seconds_left']), rid))
+                return 'granted'
+            if g and g['id'] == rid and g['status'] == 'revoking':
+                out('the grant %s is already being ended' % rid)
+                return 'ended'
+            if req and req['id'] == rid:
+                line = 'waiting for approval (%s left)' % fmt_secs(req['seconds_left']) if req['status'] == 'pending' \
+                    else 'approved, waiting for the certificate to be installed'
+                if line.split(' (')[0] != announced:
+                    out(line)
+                    announced = line.split(' (')[0]
+            elif g and g['id'] == rid:                       # delivering
+                if announced != 'delivering':
+                    out('approved, waiting for the certificate to be installed')
+                    announced = 'delivering'
+            elif oc:
+                s, by = oc.get('status'), oc.get('by')
+                msgs = {'denied': ('the human denied the request', 'denied'),
+                        'expired': ('nobody answered in time; the request expired', 'expired'),
+                        'cancelled': ('the request was cancelled%s' % (' by %s' % by if by else ''), 'cancelled'),
+                        'failed': ('the certificate could not be delivered in time (the grant was revoked)', 'failed'),
+                        'superseded': ('a newer grant replaced this one', 'ended'),
+                        'completed': ('the grant ran out before it was seen active', 'ended'),
+                        'ended': ('the grant was ended before it was seen active', 'ended'),
+                        'revoked': ('the grant was revoked before it was seen active', 'ended'),
+                        'delivered': ('the grant was delivered and has already ended', 'ended')}
+                msg, code = msgs.get(s, ('request ended with status %r' % s, 'error'))
+                out(msg)
+                return code
+            else:
+                out('request %s is not known (nothing open, no outcome recorded)' % rid)
+                return 'nothing'
+        if relay.clock() >= deadline:
+            out('timeout: request %s is still open (use `breakglass cancel` to withdraw it)' % rid)
+            return 'timeout'
+        relay.sleep(cfg['poll_seconds'])
+
+
+def usage(msg=None):
+    if msg:
+        print('breakglass: ' + msg, file=sys.stderr)
+    print((__doc__ or '').split('Talks to')[0].strip(), file=sys.stderr)
+    return EXIT['usage']
+
+
+def parse_timeout(args, default):
+    """Remove `--timeout N` from args. (rest, seconds) or raises ValueError."""
+    if '--timeout' in args:
+        i = args.index('--timeout')
+        try:
+            n = int(args[i + 1])
+        except (IndexError, ValueError):
+            raise ValueError('--timeout needs a number of seconds')
+        if not 1 <= n <= 86400:
+            raise ValueError('--timeout must be 1..86400')
+        return args[:i] + args[i + 2:], n
+    return args, default
+
+
+def main(argv=None, relay=None, out=print):
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or args[0] in ('-h', '--help', 'help'):
+        return usage()
+    cmd, rest = args[0], args[1:]
+    relay = relay or Relay(load_settings())
+    cfg = relay.cfg
+    try:
+        rest, timeout = parse_timeout(rest, 1000)
+    except ValueError as e:
+        return usage(str(e))
+
+    if cmd == 'request':
+        want_wait = '--wait' in rest
+        rest = [a for a in rest if a != '--wait']
+        if len(rest) < 2 or not re.fullmatch(r'\d{1,4}', rest[0]):
+            return usage('usage: breakglass request <minutes> <reason...> [--wait [--timeout SEC]]')
+        status, detail = relay.call('request', minutes=int(rest[0]), reason=' '.join(rest[1:]))
+        out(detail)
+        if status != 'ok':
+            return EXIT['error']
+        m = re.search(r'request (r[0-9a-f]{8}) ', detail)
+        if m:
+            remember(cfg, m.group(1))
+        if not want_wait:
+            return 0
+        if not m:
+            out('breakglass: cannot find the request id in the answer; use `breakglass wait`')
+            return EXIT['error']
+        return EXIT[wait_for(relay, m.group(1), timeout, out)]
+
+    if cmd == 'wait':
+        if len(rest) > 1 or (rest and not REQUEST_ID.match(rest[0])):
+            return usage('usage: breakglass wait [REQUEST_ID] [--timeout SEC]')
+        rid = rest[0] if rest else recall(cfg)
+        if not rid:
+            st, why = relay.status()
+            if st is None:
+                out('breakglass: ' + why)
+                return EXIT['error']
+            if st.get('request'):
+                rid = st['request']['id']
+            elif st.get('grant') and st['grant']['status'] == 'active':
+                out('access is already active: %s remaining' % fmt_secs(st['grant']['seconds_left']))
+                return 0
+            else:
+                out('nothing to wait for: no open request and no active grant')
+                return EXIT['nothing']
+        return EXIT[wait_for(relay, rid, timeout, out)]
+
+    if cmd == 'status':
+        as_json = '--json' in rest
+        st, why = relay.status(recall(cfg))
+        if st is None:
+            out('breakglass: ' + why)
+            return EXIT['error']
+        if as_json:
+            out(json.dumps(st, indent=1))
+            return 0
+        req, g, oc = st.get('request'), st.get('grant'), st.get('outcome')
+        if g:
+            out('grant %s: %s, %s remaining%s' % (g['id'], g['status'], fmt_secs(g['seconds_left']),
+                                                   ' (being ended by %s)' % g['ending_by'] if g.get('ending_by') else ''))
+        if req:
+            out('request %s: %s (%d min, %s left)' % (req['id'], req['status'], req['minutes'], fmt_secs(req['seconds_left'])))
+        if not g and not req:
+            out('nothing open' + ('; last request %s: %s' % (oc['id'], oc['status']) if oc else ''))
+        return 0
+
+    if cmd in ('end', 'cancel'):
+        if rest:
+            return usage('usage: breakglass %s' % cmd)
+        status, detail = relay.call(cmd)
+        out(detail)
+        return 0 if status == 'ok' else EXIT['error']
+
+    return usage('unknown command %r' % cmd)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

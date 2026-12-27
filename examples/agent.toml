@@ -1,0 +1,5 @@
+# ~/.config/breakglass/agent.toml - the agent's command. Reference: docs/agent-command.md
+queue_dir = "/var/lib/breakglass/spool/queue"
+results_dir = "/var/lib/breakglass/spool/results"
+# suffix = ""            # a relay whose actions are called request-root, end-root ... needs suffix = "-root"
+poll_seconds = 5

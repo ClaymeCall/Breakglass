@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>__PRODUCT__</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <div class="bar-in">
+    <div class="brand">
+      <img src="/favicon.svg" alt="" width="30" height="30">
+      <div class="brand-txt"><strong>__PRODUCT__</strong><span>Access to __TARGET__</span></div>
+    </div>
+    <div class="bar-r">
+      <div id="health" class="health" role="status" aria-live="polite"></div>
+      <button id="burger" class="burger" type="button" aria-label="Menu" aria-haspopup="dialog" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <div id="app" aria-live="polite"><div class="boot">Loading&hellip;</div></div>
+</main>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<dialog id="dlg" class="dlg"></dialog>
+<dialog id="menu" class="menu" aria-label="Menu"></dialog>
+<noscript><p class="boot">This page needs JavaScript (WebAuthn is used to approve requests).</p></noscript>
+<script src="/app.js"></script>
+</body>
+</html>

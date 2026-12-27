@@ -1,0 +1,19 @@
+[Unit]
+Description=Breakglass relay
+After=network.target ssh.service
+
+[Service]
+ExecStart=/usr/local/sbin/breakglass-relay
+Environment=BREAKGLASS_LIB=/usr/local/lib/breakglass
+Restart=on-failure
+# The relay runs as root: it rewrites the sshd revocation list and ends sessions.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+# A path that does not exist when the unit starts makes systemd refuse to start it (status 226/NAMESPACE) unless it is
+# prefixed with '-'. /run/breakglass appears with the first login (bg-shell creates it).
+ReadWritePaths=/etc/ssh /var/lib/breakglass/spool -/etc/breakglass/agent -/run/breakglass
+
+[Install]
+WantedBy=multi-user.target

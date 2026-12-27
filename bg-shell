@@ -1,0 +1,44 @@
+#!/bin/bash
+# Forced command for Breakglass certificates: the logged-in account's full access, but every command is logged.
+#
+# Site settings come from an optional settings file (default /etc/breakglass/bg-shell.conf), lines KEY=VALUE for
+#   LOGDIR  command and session logs            (default /var/log/breakglass)
+#   RUNDIR  live-session registry, RUNDIR/sessions must equal the relay's [sessions] dir   (default /run/breakglass)
+#   TAG     syslog identifier                   (default breakglass)
+# The file is read only if it is owned by root or by the account running this script and is not group/world writable;
+# values are filtered to [A-Za-z0-9_/.-]; nothing in it is ever executed.
+LOGDIR=/var/log/breakglass
+RUN=/run/breakglass
+TAG=breakglass
+ENVFILE=${BREAKGLASS_BGSHELL_CONF:-/etc/breakglass/bg-shell.conf}
+if [ -f "$ENVFILE" ]; then
+  owner=$(stat -c %u "$ENVFILE" 2>/dev/null); mode=$(stat -c %a "$ENVFILE" 2>/dev/null)
+  if { [ "$owner" = 0 ] || [ "$owner" = "$(id -u)" ]; } && [ $(( 8#${mode:-777} & 8#022 )) = 0 ]; then
+    while IFS='=' read -r key val; do
+      val=${val//[^A-Za-z0-9_\/.-]/}
+      case "$key" in
+        LOGDIR) [ -n "$val" ] && LOGDIR=$val ;;
+        RUNDIR) [ -n "$val" ] && RUN=$val ;;
+        TAG)    [ -n "$val" ] && TAG=$val ;;
+      esac
+    done < "$ENVFILE"
+  fi
+fi
+mkdir -p "$LOGDIR" "$RUN/sessions"
+chmod 700 "$RUN" "$RUN/sessions"
+FROM=${SSH_CONNECTION%% *}
+
+# Register this session so the relay can terminate it when the grant is revoked (docs/design-notes.md). `exec` below keeps
+# this pid, so the file name stays valid; start times guard against pid reuse. Dead registrations are swept here.
+starttime() { sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20; }
+for f in "$RUN"/sessions/*; do [ -e "$f" ] && [ ! -d "/proc/${f##*/}" ] && rm -f "$f"; done
+echo "$(starttime $$) $PPID $(starttime $PPID)" > "$RUN/sessions/$$"
+
+if [ -n "${SSH_ORIGINAL_COMMAND:-}" ]; then
+  logger -p auth.warning -t "$TAG" "BREAK-GLASS command from $FROM: $SSH_ORIGINAL_COMMAND"
+  printf '%s %s\n' "$(date -Is)" "$SSH_ORIGINAL_COMMAND" >> "$LOGDIR/commands.log"
+  exec /bin/bash -c "$SSH_ORIGINAL_COMMAND"
+else
+  logger -p auth.warning -t "$TAG" "BREAK-GLASS interactive session from $FROM"
+  exec script -qf -c "/bin/bash -l" "$LOGDIR/session-$(date +%Y%m%dT%H%M%S).log"
+fi

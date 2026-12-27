@@ -1,0 +1,29 @@
+# /etc/breakglass/approver.toml - the approver (page + CA). Full reference: docs/configuration.md
+# Replace every value that says example. No secrets belong in this file.
+
+[instance]                               # the words the page uses
+product = "Breakglass"
+agent = "Deploy bot"                     # who asks
+target = "build-01"                      # what the access is on
+access = "root"
+
+[web]
+rp_id = "approve.example.org"            # the page's host name. Changing it invalidates every enrolled key.
+origin = "https://approve.example.org"
+bind = "127.0.0.1"                       # put a TLS reverse proxy in front (examples/Caddyfile)
+port = 8443
+
+[internal]                               # the relay's API: NEVER reachable by the agent
+bind = "127.0.0.1"
+port = 8444
+
+[ca]
+principal = "breakglass-agent"           # must equal the relay's and the target's auth_principals entry
+source_address = "192.0.2.10"            # the agent host's address (certificates only work from there)
+max_minutes = 120
+
+[paths]
+state_dir = "/var/lib/breakglass"        # ca/ca_key lives here by default, data/state.json too
+
+[notify]
+type = "none"                            # none | webhook | ntfy | gotify

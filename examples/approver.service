@@ -1,0 +1,18 @@
+[Unit]
+Description=Breakglass approver
+After=network.target
+
+[Service]
+User=breakglass
+Group=breakglass
+ExecStart=/opt/breakglass/venv/bin/python /opt/breakglass/approver.py
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/breakglass
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

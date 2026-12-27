@@ -1,0 +1,2 @@
+# Approver only (the relay and the agent command use the standard library).
+webauthn==2.5.2
