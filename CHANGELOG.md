@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.3
+
+No behaviour change for the relay or the approver logic; the page gets its new look.
 
 - **New logo.** The page's icon, favicon and header mark are the new Breakglass mark (an orange arrow breaking through glass shards).
   `favicon.svg` follows the light/dark theme and is also the 30 px header mark; `favicon.ico` (16/32/48 px) and
