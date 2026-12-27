@@ -18,7 +18,7 @@ and lists every problem at once. Unknown sections and keys are errors.
 | `[web] origin` (`BREAKGLASS_WEB_ORIGIN`) | **required** | Public origin of the page, e.g. https://approve.example.org (must be the rp_id host or a subdomain of it). |
 | `[web] bind` (`BREAKGLASS_WEB_BIND`) | `127.0.0.1` | Address the public listener binds to. |
 | `[web] port` (`BREAKGLASS_WEB_PORT`) | `8443` | Port of the public listener (put a TLS reverse proxy in front). |
-| `[web] ui_dir` (`BREAKGLASS_WEB_UI_DIR`) | (empty) | Directory with index.html, app.css, app.js, favicon.svg (default: approver-ui/ next to the program). |
+| `[web] ui_dir` (`BREAKGLASS_WEB_UI_DIR`) | (empty) | Directory with index.html, app.css, app.js, favicon.svg, favicon.ico, apple-touch-icon.png (default: approver-ui/ next to the program). |
 | `[web] user_id` (`BREAKGLASS_WEB_USER_ID`) | `breakglass-approver` | WebAuthn user handle. Keep it stable once keys are enrolled. |
 | `[web] user_name` (`BREAKGLASS_WEB_USER_NAME`) | `approver` | WebAuthn user name shown by the browser when enrolling a key. |
 | `[internal] bind` (`BREAKGLASS_INTERNAL_BIND`) | `127.0.0.1` | Address the internal (relay) listener binds to. Never expose it to the agent. |

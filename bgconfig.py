@@ -166,7 +166,7 @@ APPROVER_SCHEMA = {
     ('web', 'origin'): (REQUIRED, v_origin, 'Public origin of the page, e.g. https://approve.example.org (must be the rp_id host or a subdomain of it).'),
     ('web', 'bind'): ('127.0.0.1', v_bind, 'Address the public listener binds to.'),
     ('web', 'port'): (8443, v_int(1, 65535), 'Port of the public listener (put a TLS reverse proxy in front).'),
-    ('web', 'ui_dir'): ('', v_path_or_empty, 'Directory with index.html, app.css, app.js, favicon.svg (default: approver-ui/ next to the program).'),
+    ('web', 'ui_dir'): ('', v_path_or_empty, 'Directory with index.html, app.css, app.js, favicon.svg, favicon.ico, apple-touch-icon.png (default: approver-ui/ next to the program).'),
     ('web', 'user_id'): ('breakglass-approver', v_text(64), 'WebAuthn user handle. Keep it stable once keys are enrolled.'),
     ('web', 'user_name'): ('approver', v_text(64), 'WebAuthn user name shown by the browser when enrolling a key.'),
 

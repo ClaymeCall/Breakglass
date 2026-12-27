@@ -1,4 +1,9 @@
-# Breakglass
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/lockup-dark-bg.svg">
+    <img src="assets/logo/lockup-light-bg.svg" alt="Breakglass" width="420">
+  </picture>
+</h1>
 
 **Time-limited root (or any other login) for AI agents and automation, approved by a human with a security key.**
 
