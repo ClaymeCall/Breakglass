@@ -482,9 +482,33 @@ class BrandAssets(unittest.TestCase):
         for want in ('lockup-dark-bg.svg', 'lockup-light-bg.svg', 'mark-dark-bg.svg', 'mark-light-bg.svg', 'mark-small-dark-bg.svg',
                      'mark-small-light-bg.svg', 'icon-192.png', 'icon-512.png', 'README.txt'):
             self.assertIn(want, names)
+
+    def test_every_local_file_the_readme_links_exists(self):
         readme = self.read('README.md').decode()
-        for f in re.findall(r'(?:src|srcset)="(assets/logo/[^"]+)"', readme):
+        links = re.findall(r'(?:src|srcset|href)="([^"]+)"', readme) + re.findall(r'\]\(([^)\s]+)\)', readme)
+        local = sorted({l.split('#')[0] for l in links if not re.match(r'(?:[a-z]+:|#|mailto:)', l) and l.split('#')[0]})
+        self.assertGreater(len(local), 15, local)
+        for f in local:
             self.assertTrue(os.path.exists(os.path.join(self.ROOT, f)), 'README links ' + f)
+        shots = sorted(f for f in local if f.startswith('assets/screenshots/'))
+        self.assertEqual(len(shots), 8, shots)                      # 4 screens x dark and light
+        for f in shots:
+            self.assertEqual(self.read(*f.split('/'))[:8], b'\x89PNG\r\n\x1a\n', f)
+
+    def test_the_readme_never_hardcodes_the_current_version(self):
+        """The badge reads the release tag from GitHub; a version written into the README would go stale at the next release."""
+        readme = self.read('README.md').decode()
+        version = self.read('VERSION').decode().strip()
+        self.assertIn('img.shields.io/github/v/tag/ClaymeCall/Breakglass', readme)
+        self.assertNotIn('badge/version-', readme)
+        self.assertNotRegex(readme, r'(?i)\bversion\s+v?\d+\.\d+')
+        self.assertNotIn(version, readme)
+
+    def test_the_readme_diagram_is_a_mermaid_sequence_diagram(self):
+        readme = self.read('README.md').decode()
+        block = re.search(r'```mermaid\n(.*?)```', readme, re.S)
+        self.assertIsNotNone(block)
+        self.assertTrue(block.group(1).startswith('sequenceDiagram'))
 
 
 def fresh_record():
