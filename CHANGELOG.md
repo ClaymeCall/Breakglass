@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.2
+
+- **Fix: ending a grant could let the next command of a running script start.** The relay signalled the processes of a session
+  in whatever order a Python `set` happened to give (ascending pid numbers in practice). When a command died before the shell that
+  was running it, the shell woke up and could run the next command of its script, as root, after the revocation and before its
+  own signal arrived (`ssh host 'a; sleep 300; b'` could print the output of `b`). The shell the session registered is now
+  signalled first and every process after its parent (`descendants()` is breadth first), the other processes and the sshd session
+  process after that; the 3-second wait and the final SIGKILL are unchanged. Found because the end-to-end revocation test failed
+  intermittently in CI. Three new tests: a real process tree, the parent-before-child property, and a fabricated process table
+  in which the shell's pid is higher than its children's (the case an ascending-pid order gets wrong). Documented in
+  `docs/design-notes.md`.
+
 ## 0.1.1
 
 - **Fix: a request could be lost while it was being written.** Clients create `<queue>/.tmp-<id>` and rename it to `<id>.json`;

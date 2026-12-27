@@ -129,7 +129,7 @@ class Relay:
         """Terminate running break-glass sessions registered by bg-shell (command pid + its descendants + the sshd
         session process). A registration is trusted only while the recorded start times still match: guards against
         pid reuse."""
-        victims, sshds, files = set(), set(), []
+        victims, sshds, files = {}, set(), []     # victims: an ordered dict, parents before children (see below)
         try:
             names = os.listdir(self.sessions)
         except OSError:
@@ -146,7 +146,8 @@ class Relay:
             st = proc_stat(pid)
             if not st or st[1] != start:
                 continue
-            victims |= {pid} | descendants(pid)
+            for v in [pid] + descendants(pid):
+                victims.setdefault(v, None)
             pst = proc_stat(ppid)
             if pst and pst[1] == pstart and ppid > 1:
                 try:
@@ -155,6 +156,8 @@ class Relay:
                             sshds.add(ppid)
                 except OSError:
                     pass
+        # The shell that runs a script must get its signal BEFORE the commands it started: if a child dies first, the shell
+        # wakes up and can run the NEXT command of the script (as root, after the revocation) before its own signal lands.
         for group in (victims, sshds):
             for pid in group:
                 try:
@@ -164,7 +167,7 @@ class Relay:
         deadline = time.time() + 3
         while time.time() < deadline and any(proc_stat(p) for p in victims):
             time.sleep(0.2)
-        for pid in victims | sshds:
+        for pid in list(victims) + list(sshds):
             if proc_stat(pid):
                 try:
                     os.kill(pid, signal.SIGKILL)
@@ -400,16 +403,18 @@ def proc_stat(pid):
 
 
 def descendants(root):
+    """Every process below `root`, breadth first: each one comes AFTER its parent."""
     kids = {}
     for n in os.listdir('/proc'):
         if n.isdigit():
             st = proc_stat(int(n))
             if st:
                 kids.setdefault(st[0], []).append(int(n))
-    out, todo = set(), [root]
+    out, seen, todo = [], set(), [root]
     while todo:
-        for c in kids.get(todo.pop(), []):
-            if c not in out:
-                out.add(c)
+        for c in kids.get(todo.pop(0), []):
+            if c not in seen:
+                seen.add(c)
+                out.append(c)
                 todo.append(c)
     return out

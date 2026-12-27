@@ -14,7 +14,9 @@ A certificate is valid until it expires, up to the configured maximum, so "end n
   disappears later.
 - **Running sessions are closed.** `bg-shell` (the forced command) registers every session in a directory; on a "kill"
   revocation the relay terminates the command, its descendants and the sshd session process after re-checking that each
-  process is still the registered one (start times guard against pid reuse).
+  process is still the registered one (start times guard against pid reuse). The shell that runs the session's command is
+  signalled first and every process after its parent: if a child died first, the shell would wake up and could run the next
+  command of a script after the revocation, before its own signal arrived.
 - **Who may do what.** The human can deny a pending request, cancel a delivery and revoke an active grant: those only ever
   reduce access, so they need no key touch. The agent can withdraw its own request and end its own grant. Anything that
   creates or extends access needs the WebAuthn assertion.

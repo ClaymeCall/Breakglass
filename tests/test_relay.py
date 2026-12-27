@@ -179,13 +179,18 @@ class Rig(unittest.TestCase):
                 '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null',
                 '-o', 'BatchMode=yes', '-o', 'LogLevel=ERROR', '127.0.0.1', 'echo started; sleep 300; echo SURVIVED']
         long = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        for _ in range(50):
-            if long.stdout and os.path.isdir(R.sessions) and os.listdir(R.sessions):
-                break
+        self.addCleanup(lambda: long.poll() is None and long.kill())
+        # find OUR sleeper as a descendant of OUR registered session (never by a system-wide search: parallel runs and a leaked
+        # sleep from an aborted run would be found too); a loaded machine can take many seconds to get here
+        sleeper = []
+        for _ in range(150):
+            regs = os.listdir(R.sessions) if os.path.isdir(R.sessions) else []
+            if len(regs) == 1:
+                sleeper = [p for p in bgrelay.descendants(int(regs[0])) if b'300' in open('/proc/%d/cmdline' % p, 'rb').read()]
+                if sleeper:
+                    break
             time.sleep(0.1)
         self.assertEqual(len(os.listdir(R.sessions)), 1, 'bg-shell registered the session')
-        sleeper = [int(x) for x in subprocess.run(['pgrep', '-x', 'sleep'], capture_output=True, text=True).stdout.split()
-                   if '300' in open('/proc/%s/cmdline' % x).read()]
         self.assertTrue(sleeper, 'command is running')
 
         status, detail = R.act_end({})
@@ -195,7 +200,10 @@ class Rig(unittest.TestCase):
         out, err = long.communicate(timeout=15)             # connection dropped, command did not survive
         self.assertNotIn('SURVIVED', out)
         self.assertNotEqual(long.returncode, 0)
-        time.sleep(0.3)
+        for _ in range(100):                                # the kill is asynchronous: poll, do not guess a delay
+            if not [pid for pid in sleeper if alive(pid)]:
+                break
+            time.sleep(0.1)
         self.assertEqual([pid for pid in sleeper if alive(pid)], [], 'the running root command was killed')
 
         # new logins with the same certificate are refused by sshd (no reload happened)
@@ -502,6 +510,97 @@ class Rig(unittest.TestCase):
 
     def test_status_is_registered_with_only_the_request_id_key(self):
         self.assertEqual(R.actions()['status'][1], {'request_id'})
+
+
+class KillOrder(unittest.TestCase):
+    """A session is signalled parents first. Otherwise the shell that runs `a; sleep 300; b` wakes up when its child dies and
+    can run `b` (as root, after the revocation) before its own signal arrives."""
+
+    def make_tree(self):
+        # sh -> sleep, sh -> subshell -> sleep, sleep : three levels
+        p = subprocess.Popen(['sh', '-c', 'sleep 300 & ( sleep 300 & sleep 300 & wait ) & wait'], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(self.reap, p)
+        for _ in range(100):
+            if len(bgrelay.descendants(p.pid)) >= 4:
+                return p
+            time.sleep(0.05)
+        self.fail('the process tree did not come up')
+
+    def reap(self, p):
+        try:
+            os.killpg(p.pid, 9)
+        except OSError:
+            pass
+        try:
+            p.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+    def test_descendants_come_after_their_parents(self):
+        p = self.make_tree()
+        order = bgrelay.descendants(p.pid)
+        parent = {v: bgrelay.proc_stat(v)[0] for v in order}
+        self.assertEqual(len(order), len(set(order)))
+        seen = {p.pid}
+        for v in order:
+            self.assertIn(parent[v], seen, 'process %d is listed before its parent %d' % (v, parent[v]))
+            seen.add(v)
+
+    def test_kill_sessions_signals_the_shell_before_everything_it_started(self):
+        from unittest import mock
+        p = self.make_tree()
+        d = tempfile.mkdtemp(prefix='sessions-')
+        self.addCleanup(shutil.rmtree, d, True)
+        start = bgrelay.proc_stat(p.pid)[1]
+        with open('%s/%d' % (d, p.pid), 'w') as f:
+            f.write('%d 1 0' % start)                                  # parent 1 is never an sshd: only the command tree is a victim
+        tree = bgrelay.descendants(p.pid)
+        parent = {v: bgrelay.proc_stat(v)[0] for v in tree}
+        r = bgrelay.Relay.__new__(bgrelay.Relay)
+        r.sessions, r.log = d, lambda m: None
+        sent, real = [], os.kill
+
+        def record(pid, sig):
+            sent.append((pid, sig))
+            return real(pid, sig)
+        with mock.patch.object(bgrelay.os, 'kill', side_effect=record):
+            n = r.kill_sessions()
+        terms = [pid for pid, sig in sent if sig == 15]
+        self.assertEqual(n, len(tree) + 1)
+        self.assertEqual(terms[0], p.pid, 'the registered command (the shell) is signalled first')
+        for v in tree:
+            self.assertLess(terms.index(parent[v]) if parent[v] in terms else -1, terms.index(v), 'a child was signalled before its parent')
+        p.wait(timeout=10)
+        time.sleep(0.3)
+        self.assertEqual([v for v in tree if alive(v)], [], 'every process of the session is gone')
+        self.assertEqual(os.listdir(d), [], 'the registration is removed')
+
+
+    def test_the_order_does_not_depend_on_pid_numbers(self):
+        # A fabricated process table in which the shell has a HIGHER pid than the commands it started (pids wrap around, and a
+        # set of small ints iterates in ascending order): anything that signals in ascending pid order hits the children first.
+        from unittest import mock
+        table = {900: (1, 70), 100: (900, 71), 101: (900, 72), 205: (100, 73)}      # pid -> (ppid, start time)
+        dead, sent = set(), []
+        d = tempfile.mkdtemp(prefix='sessions-')
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(d + '/900', 'w') as f:
+            f.write('70 1 0')
+
+        def fake_stat(pid):
+            return table[pid] if pid in table and pid not in dead else None
+
+        def fake_kill(pid, sig):
+            sent.append((pid, sig))
+            dead.add(pid)
+        r = bgrelay.Relay.__new__(bgrelay.Relay)
+        r.sessions, r.log = d, lambda m: None
+        with mock.patch.object(bgrelay, 'proc_stat', fake_stat), mock.patch.object(bgrelay, 'descendants', lambda root: [100, 101, 205]), \
+                mock.patch.object(bgrelay.os, 'kill', fake_kill):
+            self.assertEqual(r.kill_sessions(), 4)
+        order = [pid for pid, sig in sent if sig == 15]
+        self.assertEqual(order, [900, 100, 101, 205], 'the shell first, then what it started, each after its parent')
 
 
 if __name__ == '__main__':
