@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **README redesigned** as a product page: logo and tagline, badges, a desktop hero image, a sequence diagram of one grant
+  (Mermaid), a real terminal session, three phone screens (approve, watch, look back), a feature table, a short start and an
+  honest status note. Every image has a dark and a light version that follows the reader's theme.
+- **Screenshots** in `assets/screenshots/` are generated from the real page with made-up demo data (a "Deploy bot" asking for
+  access to `build-01`, documentation addresses only) by `tests/ui/make_screenshots.py`, so they can be refreshed and carry no
+  real site data.
+- The README status note is brought up to date (0.1.3 runs on the author's homelab, with the live revoke checks done).
+- Tests: every local file the README links must exist, the eight screenshots must be PNGs, the diagram must be a Mermaid
+  sequence diagram (2 new tests, 192 in all).
+
 ## 0.1.3
 
 No behaviour change for the relay or the approver logic; the page gets its new look.
