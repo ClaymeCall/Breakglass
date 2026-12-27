@@ -23,7 +23,7 @@ Every new request is also announced through the configured notifier (best effort
 unreachable notifier only logs - it never blocks or changes the approval flow).
 
 All settings come from bgconfig (TOML file + BREAKGLASS_* environment); there are no site-specific defaults.
-The web UI lives in approver-ui/ next to this file (index.html, app.css, app.js, favicon.svg).
+The web UI lives in approver-ui/ next to this file (index.html, app.css, app.js, favicon.svg, favicon.ico, apple-touch-icon.png).
 """
 import base64
 import hashlib
@@ -91,11 +91,14 @@ LOCK = threading.Lock()
 SSHKEY = re.compile(r'^ssh-ed25519 [A-Za-z0-9+/]{43,80}={0,2}( [ -~]{0,60})?$')
 RELAY_SEEN = [None]          # wall time of the last relay poll (memory only)
 
+BINARY_TYPES = ('image/png', 'image/x-icon')      # a charset on a binary file is wrong (browsers ignore it, validators do not)
 STATIC = {
     '/': ('index.html', 'text/html'),
     '/app.css': ('app.css', 'text/css'),
     '/app.js': ('app.js', 'application/javascript'),
     '/favicon.svg': ('favicon.svg', 'image/svg+xml'),
+    '/favicon.ico': ('favicon.ico', 'image/x-icon'),
+    '/apple-touch-icon.png': ('apple-touch-icon.png', 'image/png'),
 }
 
 
@@ -440,7 +443,7 @@ class Base(BaseHTTPRequestHandler):
         if not isinstance(body, bytes):
             body = (json.dumps(body) if ctype == 'application/json' else body).encode()
         self.send_response(code)
-        self.send_header('Content-Type', ctype + '; charset=utf-8')
+        self.send_header('Content-Type', ctype if ctype in BINARY_TYPES else ctype + '; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')

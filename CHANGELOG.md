@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **New logo.** The page's icon, favicon and header mark are the new Breakglass mark (an orange arrow breaking through glass shards).
+  `favicon.svg` follows the light/dark theme and is also the 30 px header mark; `favicon.ico` (16/32/48 px) and
+  `apple-touch-icon.png` (180 px) are linked from the page and served. The whole brand kit (light and dark marks and lockups,
+  small-size marks for under 40 px, PNG icons 16 to 512 px) is in `assets/logo/`, and the README shows the lockup (light or dark
+  with the reader's theme). The old rounded-square icon is gone.
+- A binary file (PNG, ICO) is no longer served with `; charset=utf-8` in its content type.
+- Tests: the page's icon links are real files of the declared type and size, the page copies equal the brand kit, the README's
+  logo links resolve, the lab-string scan reads the kit's SVGs and skips images (4 new tests, 190 in all).
+- If you set `[web] ui_dir`, copy the two new files (`favicon.ico`, `apple-touch-icon.png`) next to your `favicon.svg`.
+
 ## 0.1.2
 
 - **Fix: ending a grant could let the next command of a running script start.** The relay signalled the processes of a session

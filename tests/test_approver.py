@@ -8,6 +8,8 @@ which is exactly what /api/approve/verify does after a verified assertion.
 import importlib.util
 import json
 import os
+import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -423,16 +425,66 @@ class Http(unittest.TestCase):
 
     def test_static_files_and_headers(self):
         for path, ctype in (('/', 'text/html'), ('/app.js', 'application/javascript'), ('/app.css', 'text/css'),
-                            ('/favicon.svg', 'image/svg+xml')):
+                            ('/favicon.svg', 'image/svg+xml'), ('/favicon.ico', 'image/x-icon'),
+                            ('/apple-touch-icon.png', 'image/png')):
             c, body, h = self.call(self.P, path)
             self.assertEqual(c, 200, path)
             self.assertTrue(h['Content-Type'].startswith(ctype), path)
+            if ctype in ('image/png', 'image/x-icon'):
+                self.assertEqual(h['Content-Type'], ctype, 'no charset on a binary file')
+            else:
+                self.assertIn('charset=utf-8', h['Content-Type'], path)
             self.assertGreater(len(body), 100)
             self.assertIn("default-src 'self'", h['Content-Security-Policy'])
             self.assertNotIn('unsafe-inline', h['Content-Security-Policy'])
         self.assertEqual(self.call(self.P, '/../approver.py')[0], 404)
         self.assertEqual(self.call(self.P, '/internal/approved')[0], 404)      # internal routes not on the public port
         self.assertEqual(self.call(self.I, '/api/state')[0], 404)              # and vice versa
+
+
+class BrandAssets(unittest.TestCase):
+    """The page's icons: served as the right file type, linked from the page, and the copy in assets/logo/ is the same file."""
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def read(self, *p):
+        with open(os.path.join(self.ROOT, *p), 'rb') as f:
+            return f.read()
+
+    def test_every_icon_the_page_links_is_a_real_file_of_the_declared_type(self):
+        page = self.read('approver-ui', 'index.html').decode()
+        links = re.findall(r'<link rel="(?:icon|apple-touch-icon)" href="(/[^"]+)"', page)
+        self.assertEqual(sorted(links), ['/apple-touch-icon.png', '/favicon.ico', '/favicon.svg'])
+        for href in links:
+            self.assertIn(href, A.STATIC, href + ' is linked but not served')
+            data = self.read('approver-ui', A.STATIC[href][0])
+            if href.endswith('.png'):
+                self.assertEqual(data[:8], b'\x89PNG\r\n\x1a\n')
+                self.assertEqual(struct.unpack('>II', data[16:24]), (180, 180))     # what iOS expects
+            elif href.endswith('.ico'):
+                self.assertEqual(data[:4], b'\x00\x00\x01\x00')
+                self.assertGreaterEqual(struct.unpack('<H', data[4:6])[0], 1)
+            else:
+                self.assertTrue(data.lstrip().startswith(b'<svg'))
+
+    def test_the_header_mark_is_the_favicon_and_follows_the_theme(self):
+        page = self.read('approver-ui', 'index.html').decode()
+        self.assertIn('<img src="/favicon.svg" alt=""', page)
+        svg = self.read('approver-ui', 'favicon.svg').decode()
+        self.assertIn('prefers-color-scheme:dark', svg)
+        self.assertNotIn('<rect', svg)                                           # transparent: it sits on the page, light or dark
+
+    def test_the_page_copies_are_the_brand_kit_files(self):
+        for f in ('favicon.svg', 'favicon.ico', 'apple-touch-icon.png'):
+            self.assertEqual(self.read('approver-ui', f), self.read('assets', 'logo', f), f)
+
+    def test_the_brand_kit_is_complete(self):
+        names = sorted(os.listdir(os.path.join(self.ROOT, 'assets', 'logo')))
+        for want in ('lockup-dark-bg.svg', 'lockup-light-bg.svg', 'mark-dark-bg.svg', 'mark-light-bg.svg', 'mark-small-dark-bg.svg',
+                     'mark-small-light-bg.svg', 'icon-192.png', 'icon-512.png', 'README.txt'):
+            self.assertIn(want, names)
+        readme = self.read('README.md').decode()
+        for f in re.findall(r'(?:src|srcset)="(assets/logo/[^"]+)"', readme):
+            self.assertTrue(os.path.exists(os.path.join(self.ROOT, f)), 'README links ' + f)
 
 
 def fresh_record():
@@ -643,7 +695,10 @@ class Generic(unittest.TestCase):
         root = os.path.join(HERE, '..')
         names = ['approver.py', 'bgconfig.py', 'bghistory.py', 'bgrelay.py', 'bgdelivery.py', 'bgspool.py', 'bg-shell', 'breakglass', 'breakglass-relay']
         ui = os.path.join(root, 'approver-ui')
-        files = [os.path.join(root, n) for n in names] + [os.path.join(ui, f) for f in os.listdir(ui)]
+        binary = ('.png', '.ico')                      # images are not text: scanned by their type in BrandAssets, not by words
+        files = [os.path.join(root, n) for n in names] + [os.path.join(ui, f) for f in os.listdir(ui) if not f.endswith(binary)]
+        logo = os.path.join(root, 'assets', 'logo')    # the SVG and text files of the brand kit are text and are scanned
+        files += [os.path.join(logo, f) for f in os.listdir(logo) if not f.endswith(binary)]
         hits = []
         for path in files:
             base = os.path.basename(path)
