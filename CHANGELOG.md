@@ -2,12 +2,13 @@
 
 ## Unreleased
 
-- **3D phone mockups** (`tests/ui/mockup/`): screenshots on a 3D phone, rendered locally with three.js in headless Chromium (software
-  WebGL, about 10 s an image) from a CC0 glTF model, with no online service and no credit line to carry. One, two or three phones, a
-  transparent or gradient background. `make_screenshots.py --mockups` writes `assets/mockups/phones-{dark,light}.png` from the
-  screenshots it has just taken. Provenance and licences (CC0 model, MIT three.js, Apache-2.0 texture transcoder) are in the folder's
-  README; tests check the files, the model's hash and the image helpers. About 2.2 MB of vendored files. The README's "On your phone"
-  section now shows the three phone screens on three 3D phones (dark and light versions) instead of three flat screenshots.
+- **3D device mockups** (`tests/ui/mockup/`): screenshots on a 3D laptop and phone, rendered locally with three.js in headless Chromium
+  (software WebGL, about 10 s an image) from CC0 glTF models, with no online service and no credit line to carry. A transparent or
+  gradient background. `make_screenshots.py --mockups` writes `assets/mockups/hero-{dark,light}.png` (the home page of an active grant
+  on a laptop beside the same grant on a phone, at different angles) from the real page. Provenance and licences (CC0 models, MIT
+  three.js, Apache-2.0 texture transcoder) are in the folder's README; tests check the files, the models' hashes and the image helpers.
+  About 5 MB of vendored files. The README opens with this image (it replaces the flat desktop screenshot); "On your phone" keeps the
+  three plain screenshots.
 - **README redesigned** as a product page: logo and tagline, badges, a desktop hero image, a sequence diagram of one grant
   (Mermaid), a real terminal session, three phone screens (approve, watch, look back), a feature table, a short start and an
   honest status note. Every image has a dark and a light version that follows the reader's theme.

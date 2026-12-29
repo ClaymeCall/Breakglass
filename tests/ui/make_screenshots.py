@@ -10,7 +10,8 @@ No real site data is used: names, reasons and fingerprints below are made up.
 
     python tests/ui/make_screenshots.py --mockups [--out assets/screenshots]
 
-also renders the three phone screens on 3D phones (tests/ui/mockup/, a CC0 model, three.js) into <out>/../mockups/phones-{dark,light}.png.
+also renders the README hero (tests/ui/mockup/: a 3D laptop with the home page and a phone with the active grant, CC0 models, three.js)
+into <out>/../mockups/hero-{dark,light}.png.
 """
 import json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, urllib.request
 sys.path.insert(0, os.path.dirname(__file__))
@@ -122,6 +123,8 @@ def main():
         ('history', base_state, '/#history', 'phone'),
         ('desktop', lambda: dict(base_state, active=active()), '/', 'desktop'),
     ]
+    if '--mockups' in sys.argv:         # the laptop's screen is 16:10: its own capture, only for the mockup (not written to assets/screenshots)
+        scenes.append(('laptop', lambda: dict(base_state, active=active()), '/', 'laptop'))
     raw_dir = tempfile.mkdtemp(prefix='raw-shots-')
     with sync_playwright() as pw:
         b = shot.launch(pw)
@@ -129,7 +132,7 @@ def main():
             for scheme in ('dark', 'light'):
                 srv = Srv(state() if callable(state) else state)       # a fresh server per picture: the countdown starts at the same value
                 try:
-                    vp = {'width': 390, 'height': 860} if kind == 'phone' else {'width': 1180, 'height': 760}
+                    vp = {'phone': {'width': 390, 'height': 860}, 'laptop': {'width': 1040, 'height': 650}}.get(kind, {'width': 1180, 'height': 760})
                     ctx = b.new_context(viewport=vp, device_scale_factor=2, has_touch=kind == 'phone', is_mobile=kind == 'phone',
                                         color_scheme=scheme, timezone_id='UTC', locale='en-US')
                     pg = ctx.new_page()
@@ -138,6 +141,10 @@ def main():
                     pg.wait_for_timeout(1500)       # the ring animates, the relay dot turns green after the first poll
                     if name == 'history':
                         pg.wait_for_selector('#app li', timeout=10000)
+                    if kind == 'laptop':
+                        pg.screenshot(path=os.path.join(raw_dir, '%s-%s.png' % (name, scheme)))
+                        ctx.close()
+                        continue
                     dest = os.path.join(out, '%s-%s.png' % (name, scheme))
                     pg.screenshot(path=dest)
                     if kind == 'phone':
@@ -152,8 +159,8 @@ def main():
         mock_out = os.path.join(os.path.dirname(out), 'mockups')
         for scheme in ('dark', 'light'):
             subprocess.run([sys.executable, os.path.join(REPO, 'tests', 'ui', 'mockup', 'make_mockups.py'),
-                            *[os.path.join(raw_dir, '%s-%s.png' % (n, scheme)) for n in ('pending', 'active', 'history')],
-                            '--preset', 'trio', '--width', '1400', '--out', mock_out, '--name', 'phones-' + scheme], check=True)
+                            os.path.join(raw_dir, 'laptop-%s.png' % scheme), os.path.join(raw_dir, 'active-%s.png' % scheme),
+                            '--preset', 'hero', '--width', '1800', '--out', mock_out, '--name', 'hero-' + scheme], check=True)
     shutil.rmtree(raw_dir, ignore_errors=True)
 
 
