@@ -1,11 +1,13 @@
-"""3D phone mockups of screenshots, rendered locally (three.js + a CC0 glTF phone, see ../../../assets/mockups/README or vendor/).
+"""3D device mockups of screenshots (a phone, a laptop), rendered locally with three.js and CC0 models (see README.md here).
 
-    python tests/ui/mockup/make_mockups.py shot1.png [shot2.png ...] --preset single --out out/ [--body '#2b2d33'] [--bg '#0d0f14,#1c2230']
+    python tests/ui/mockup/make_mockups.py laptop.png phone.png --preset hero --out out/ [--bg '#0d0f14,#1c2230']
+    python tests/ui/mockup/make_mockups.py phone.png --preset phone --out out/ [--body '#2b2d33']
 
-Presets (the number of screenshots they use): single (1), duo (2: one in front, one behind), trio (3: fan). Every preset can also
-be overridden by hand with --phone yaw,pitch,roll,x,y,scale (repeat once per screenshot).
-Output: <name>.png, transparent unless --bg is given. Needs Python 3.11+, `playwright` + Chromium (software WebGL is enough) and
-Pillow only for --bg / --width. A Chromium that needs special libraries: REHEARSAL_BROWSER_HELPER=<module> (as in uikit.py).
+Presets (devices, one screenshot each in this order): hero (laptop, phone: the README scene), phone (1 phone).
+Any preset can be overridden by hand with --device model,yaw,pitch,roll,x,y,z,scale (repeat once per screenshot; model is `phone` or
+`laptop`, angles in degrees, x/y/z in metres, y = 0 is the table). Output: <name>.png, transparent unless --bg is given.
+Needs Python 3.11+, `playwright` + Chromium (software WebGL is enough) and Pillow for the crop. A Chromium that needs special
+libraries: REHEARSAL_BROWSER_HELPER=<module> (as in uikit.py).
 """
 import argparse
 import base64
@@ -19,16 +21,14 @@ import threading
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-# x/y in metres of the 15 cm model; yaw turns the phone about its vertical axis (negative = its face turns to the right)
+# yaw turns a device about its vertical axis (positive = its face turns to the right). Phone: 15 cm tall, laptop: 31 cm wide.
 PRESETS = {
-    'single': [dict(yaw=-24, pitch=6, roll=0, x=0, y=0, scale=1.0)],
-    'duo': [dict(yaw=-20, pitch=5, roll=0, x=-0.050, y=-0.004, scale=1.0, z=0.02),
-            dict(yaw=-20, pitch=5, roll=0, x=0.052, y=0.012, scale=0.94, z=-0.03)],
-    'trio': [dict(yaw=-18, pitch=5, roll=0, x=-0.098, y=-0.008, scale=0.92, z=-0.02),
-             dict(yaw=-18, pitch=5, roll=0, x=0.0, y=0.0, scale=1.0, z=0.02),
-             dict(yaw=-18, pitch=5, roll=0, x=0.098, y=-0.008, scale=0.92, z=-0.02)],
+    'hero': dict(size=(2000, 1300), camera=dict(distance=0.98, cameraY=0.17, lookY=0.085, lookX=0.02), devices=[
+        dict(model='laptop', yaw=22, pitch=0, roll=0, x=-0.07, y=0, z=-0.05, scale=1.0),
+        dict(model='phone', yaw=-24, pitch=0, roll=0, x=0.14, y=0, z=0.10, scale=1.3)]),
+    'phone': dict(size=(1300, 1700), camera=dict(distance=0.62, cameraY=0.075, lookY=0.075), devices=[
+        dict(model='phone', yaw=-24, pitch=6, roll=0, x=0, y=0, z=0, scale=1.0)]),
 }
-SIZE = {'single': (1300, 1700), 'duo': (1900, 1700), 'trio': (2500, 1700)}
 
 
 def launch(pw):
@@ -92,29 +92,31 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('shots', nargs='+')
     ap.add_argument('--preset', choices=list(PRESETS), default=None)
-    ap.add_argument('--phone', action='append', default=[], metavar='yaw,pitch,roll,x,y,scale')
+    ap.add_argument('--device', action='append', default=[], metavar='model,yaw,pitch,roll,x,y,z,scale')
     ap.add_argument('--body', help='tint of the phone body, #rrggbb (default: the model\'s own slate blue)')
-    ap.add_argument('--bg', help='#rrggbb or #top,#bottom behind the phones (default transparent)')
+    ap.add_argument('--bg', help='#rrggbb or #top,#bottom behind the devices (default transparent)')
     ap.add_argument('--pad', type=int, default=48)
     ap.add_argument('--width', type=int, default=1600, help='maximum width of the result, 0 = as rendered')
     ap.add_argument('--out', default='.')
     ap.add_argument('--name', default=None, help='file name without extension (default: preset)')
     a = ap.parse_args()
 
-    preset = a.preset or {1: 'single', 2: 'duo', 3: 'trio'}.get(len(a.shots), 'single')
-    phones = [dict(p) for p in PRESETS[preset]]
-    if a.phone:
-        phones = []
-        for spec in a.phone:
-            yaw, pitch, roll, x, y, s = (float(v) for v in spec.split(','))
-            phones.append(dict(yaw=yaw, pitch=pitch, roll=roll, x=x, y=y, scale=s))
-    if len(phones) != len(a.shots):
-        sys.exit('preset/--phone describe %d phone(s) but %d screenshot(s) were given' % (len(phones), len(a.shots)))
-    for p, s in zip(phones, a.shots):
-        p['image'] = data_url(s)
-        if a.body:
-            p['body'] = a.body
-    w, h = SIZE.get(preset, (1900, 1700))
+    preset = a.preset or {1: 'phone', 2: 'hero'}.get(len(a.shots), 'phone')
+    cfg = PRESETS[preset]
+    devices = [dict(d) for d in cfg['devices']]
+    if a.device:
+        devices = []
+        for spec in a.device:
+            m, *v = spec.split(',')
+            yaw, pitch, roll, x, y, z, s = (float(t) for t in v)
+            devices.append(dict(model=m, yaw=yaw, pitch=pitch, roll=roll, x=x, y=y, z=z, scale=s))
+    if len(devices) != len(a.shots):
+        sys.exit('preset/--device describe %d device(s) but %d screenshot(s) were given' % (len(devices), len(a.shots)))
+    for d, shot in zip(devices, a.shots):
+        d['image'] = data_url(shot)
+        if a.body and d['model'] == 'phone':
+            d['body'] = a.body
+    w, h = cfg['size']
 
     from playwright.sync_api import sync_playwright
     srv = serve()
@@ -130,7 +132,7 @@ def main():
                 pg.goto('http://127.0.0.1:%d/index.html' % srv.server_address[1])
                 pg.set_default_timeout(180000)
                 try:
-                    pg.evaluate('(o) => Mockup.render(o)', dict(width=w, height=h, phones=phones))
+                    pg.evaluate('(o) => Mockup.render(o)', dict(width=w, height=h, devices=devices, **cfg['camera']))
                 except Exception:
                     sys.exit('render failed; browser said: %s' % (errs[:5] or 'nothing'))
                 png = pg.locator('canvas').screenshot(omit_background=True)

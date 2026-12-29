@@ -14,7 +14,7 @@ Browser checks (not part of the unit run: they need `pip install playwright` and
 python tests/ui/ui_history.py     # history view: paging, filters, escaping, download, deep link   (27 checks)
 python tests/ui/ui_phone.py       # phone layout: menu, screens, focus, 44 px tap targets, resize  (56 checks)
 python tests/ui/make_screenshots.py   # regenerates assets/screenshots/ (README images) from the real page with demo data; run it after a visible UI change
-python tests/ui/make_screenshots.py --mockups   # the same, plus the three phone screens on 3D phones in assets/mockups/ (see tests/ui/mockup/README.md)
+python tests/ui/make_screenshots.py --mockups   # the same, plus the 3D laptop + phone README image in assets/mockups/ (see tests/ui/mockup/README.md)
 ```
 
 They start real approvers on localhost with seeded state and exit non-zero if any check fails. `UI_SHOTS=<dir>` keeps the
