@@ -7,8 +7,12 @@ Starts a real approver on localhost with a seeded state (a "Deploy bot" asking f
 dark and the light theme. Needs the same things as the other checks in this folder (see uikit.py): Python 3.11+, `webauthn`,
 `playwright` + Chromium. If Pillow is installed the images get rounded corners; without it they stay square.
 No real site data is used: names, reasons and fingerprints below are made up.
+
+    python tests/ui/make_screenshots.py --mockups [--out assets/screenshots]
+
+also renders the three phone screens on 3D phones (tests/ui/mockup/, a CC0 model, three.js) into <out>/../mockups/phones-{dark,light}.png.
 """
-import json, os, re, signal, subprocess, sys, tempfile, threading, time, urllib.request
+import json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, urllib.request
 sys.path.insert(0, os.path.dirname(__file__))
 import uikit as shot
 
@@ -118,6 +122,7 @@ def main():
         ('history', base_state, '/#history', 'phone'),
         ('desktop', lambda: dict(base_state, active=active()), '/', 'desktop'),
     ]
+    raw_dir = tempfile.mkdtemp(prefix='raw-shots-')
     with sync_playwright() as pw:
         b = shot.launch(pw)
         for name, state, path, kind in scenes:
@@ -135,12 +140,21 @@ def main():
                         pg.wait_for_selector('#app li', timeout=10000)
                     dest = os.path.join(out, '%s-%s.png' % (name, scheme))
                     pg.screenshot(path=dest)
+                    if kind == 'phone':
+                        shutil.copy(dest, os.path.join(raw_dir, '%s-%s.png' % (name, scheme)))     # square corners: the 3D screen has its own
                     round_corners(dest, 56 if kind == 'phone' else 28)
                     print('wrote', os.path.relpath(dest, REPO), os.path.getsize(dest) // 1024, 'KB')
                     ctx.close()
                 finally:
                     srv.stop()
         b.close()
+    if '--mockups' in sys.argv:
+        mock_out = os.path.join(os.path.dirname(out), 'mockups')
+        for scheme in ('dark', 'light'):
+            subprocess.run([sys.executable, os.path.join(REPO, 'tests', 'ui', 'mockup', 'make_mockups.py'),
+                            *[os.path.join(raw_dir, '%s-%s.png' % (n, scheme)) for n in ('pending', 'active', 'history')],
+                            '--preset', 'trio', '--width', '1400', '--out', mock_out, '--name', 'phones-' + scheme], check=True)
+    shutil.rmtree(raw_dir, ignore_errors=True)
 
 
 if __name__ == '__main__':
