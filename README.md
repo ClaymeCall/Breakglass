@@ -187,3 +187,6 @@ OSI open source**; read it before you adopt or redistribute. This is not legal a
 
 <sub>The screenshots show demo data and are regenerated from the real page by
 <code>tests/ui/make_screenshots.py</code>; the 3D laptop and phone are CC0 models (tevy.dev).</sub>
+## AI Usage Disclosure
+
+AI usage on this project was heavy — fully vibe coded.
