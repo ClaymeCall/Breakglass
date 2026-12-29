@@ -491,9 +491,14 @@ class BrandAssets(unittest.TestCase):
         for f in local:
             self.assertTrue(os.path.exists(os.path.join(self.ROOT, f)), 'README links ' + f)
         shots = sorted(f for f in local if f.startswith('assets/screenshots/'))
-        self.assertEqual(len(shots), 8, shots)                      # 4 screens x dark and light
-        for f in shots:
+        self.assertEqual(shots, ['assets/screenshots/desktop-dark.png', 'assets/screenshots/desktop-light.png'])
+        mockups = sorted(f for f in local if f.startswith('assets/mockups/'))
+        self.assertEqual(mockups, ['assets/mockups/phones-dark.png', 'assets/mockups/phones-light.png'])   # 3 phones, dark and light
+        for f in shots + mockups:
             self.assertEqual(self.read(*f.split('/'))[:8], b'\x89PNG\r\n\x1a\n', f)
+        for name in ('pending', 'active', 'history'):                # the phone screens are no longer linked, but make_screenshots.py feeds the mockups
+            for scheme in ('dark', 'light'):
+                self.assertTrue(os.path.exists(os.path.join(self.ROOT, 'assets', 'screenshots', '%s-%s.png' % (name, scheme))))
 
     def test_the_readme_never_hardcodes_the_current_version(self):
         """The badge reads the release tag from GitHub; a version written into the README would go stale at the next release."""

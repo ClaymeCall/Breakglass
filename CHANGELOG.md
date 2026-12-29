@@ -6,8 +6,8 @@
   WebGL, about 10 s an image) from a CC0 glTF model, with no online service and no credit line to carry. One, two or three phones, a
   transparent or gradient background. `make_screenshots.py --mockups` writes `assets/mockups/phones-{dark,light}.png` from the
   screenshots it has just taken. Provenance and licences (CC0 model, MIT three.js, Apache-2.0 texture transcoder) are in the folder's
-  README; tests check the files, the model's hash and the image helpers. About 2.2 MB of vendored files. The README does not use the
-  images yet.
+  README; tests check the files, the model's hash and the image helpers. About 2.2 MB of vendored files. The README's "On your phone"
+  section now shows the three phone screens on three 3D phones (dark and light versions) instead of three flat screenshots.
 - **README redesigned** as a product page: logo and tagline, badges, a desktop hero image, a sequence diagram of one grant
   (Mermaid), a real terminal session, three phone screens (approve, watch, look back), a feature table, a short start and an
   honest status note. Every image has a dark and a light version that follows the reader's theme.

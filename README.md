@@ -91,31 +91,18 @@ Exit codes: `0` granted, `3` denied, `4` nobody answered, `5` cancelled, `8` `--
 
 ## On your phone
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/mockups/phones-dark.png">
+    <img src="assets/mockups/phones-light.png" alt="Three phones showing the approval page: a pending request with Approve and Deny, an active grant with a countdown ring and Revoke access now, and the history with its filters" width="880">
+  </picture>
+</p>
+
 <table>
   <tr>
-    <td align="center" width="33%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/pending-dark.png">
-        <img src="assets/screenshots/pending-light.png" alt="A pending request: the reason, the duration, the key and the address, with Approve and Deny" width="250">
-      </picture>
-    </td>
-    <td align="center" width="33%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/active-dark.png">
-        <img src="assets/screenshots/active-light.png" alt="An active grant: a countdown ring, the end time, the certificate and Revoke access now" width="250">
-      </picture>
-    </td>
-    <td align="center" width="33%">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/history-dark.png">
-        <img src="assets/screenshots/history-light.png" alt="The history: filters for reason, result and dates, and the finished requests" width="250">
-      </picture>
-    </td>
-  </tr>
-  <tr>
-    <td align="center"><b>Approve</b><br>read the reason, then touch your key</td>
-    <td align="center"><b>Watch</b><br>revoke with one tap, at any moment</td>
-    <td align="center"><b>Look back</b><br>search, filter and download every request</td>
+    <td align="center" width="33%"><b>Approve</b><br>read the reason, then touch your key</td>
+    <td align="center" width="33%"><b>Watch</b><br>revoke with one tap, at any moment</td>
+    <td align="center" width="33%"><b>Look back</b><br>search, filter and download every request</td>
   </tr>
 </table>
 
@@ -186,4 +173,4 @@ everyone except the parties named in its Section 2 (Anthropic and its systems). 
 OSI open source**; read it before you adopt or redistribute. This is not legal advice.
 
 <sub>The screenshots show demo data and are regenerated from the real page by
-<code>tests/ui/make_screenshots.py</code>.</sub>
+<code>tests/ui/make_screenshots.py</code>; the 3D phone is a CC0 model (tevy.dev).</sub>
